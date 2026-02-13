@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>企业智能工作台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f4f6f9; height: 100vh; overflow: hidden; }
+        .sidebar { background: white; border-right: 1px solid #dee2e6; height: 100vh; display: flex; flex-direction: column; }
+        .file-panel { flex: 1; padding: 20px; overflow-y: auto; border-bottom: 1px solid #eee; }
+        .session-panel { flex: 1; padding: 20px; overflow-y: auto; background: #f8f9fa; }
+        
+        .chat-area { display: flex; flex-direction: column; height: 100vh; }
+        .chat-history { flex: 1; overflow-y: auto; padding: 30px; background: #fff; }
+        
+        .msg { max-width: 80%; padding: 12px 18px; margin-bottom: 15px; border-radius: 12px; font-size: 0.95rem; white-space: pre-wrap; line-height: 1.6; }
+        .msg-user { background: #0d6efd; color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+        .msg-bot { background: #f1f3f5; color: #333; align-self: flex-start; border-bottom-left-radius: 2px; }
+        .msg-box { display: flex; flex-direction: column; }
+        
+        .session-item { cursor: pointer; padding: 8px 12px; border-radius: 6px; margin-bottom: 4px; font-size: 0.9rem; color: #555; }
+        .session-item:hover { background: #e9ecef; }
+        .session-item.active { background: #e7f5ff; color: #0d6efd; font-weight: 500; }
+    </style>
+</head>
+<body>
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-md-3 sidebar p-0">
+            <div class="file-panel">
+                <h5 class="fw-bold text-primary mb-3">📂 我的云盘</h5>
+                <div class="card bg-light border-0 mb-3">
+                    <div class="card-body p-2">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span>已用空间</span>
+                            <span>{{ usage_mb }}MB / 1GB</span>
+                        </div>
+                        <div class="progress" style="height: 4px;">
+                            <div class="progress-bar" style="width: {{ quota_pct }}%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <button onclick="document.getElementById('fileInput').click()" class="btn btn-outline-primary btn-sm w-100">⬆️ 上传文件</button>
+                    <input type="file" id="fileInput" hidden onchange="uploadFile()">
+                </div>
+                <ul class="list-unstyled small" id="fileList">
+                    {% for f in files %}
+                    <li class="d-flex justify-content-between align-items-center py-1">
+                        <span class="text-truncate" style="max-width: 180px;">📄 {{ f }}</span>
+                        <a href="#" onclick="deleteFile('{{ f }}')" class="text-danger text-decoration-none">×</a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+
+            <div class="session-panel">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold m-0">💬 历史对话</h6>
+                    <button onclick="createNewSession()" class="btn btn-primary btn-sm rounded-circle py-0" style="width:24px;height:24px;line-height:22px;">+</button>
+                </div>
+                <div id="sessionList">
+                    <div class="text-muted small text-center mt-3">加载中...</div>
+                </div>
+            </div>
+            
+            <div class="p-3 border-top bg-white">
+                <div class="d-flex align-items-center small">
+                    <div class="fw-bold me-auto">{{ user.username }} ({{ user.department }})</div>
+                    <a href="/logout" class="text-muted text-decoration-none">退出</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-9 chat-area p-0">
+            <div class="border-bottom px-4 py-3 bg-white d-flex justify-content-between align-items-center">
+                <div class="btn-group" role="group">
+                    <input type="radio" class="btn-check" name="agentType" id="personal" value="personal" checked onchange="loadSessions()">
+                    <label class="btn btn-outline-secondary btn-sm" for="personal">👤 私人助理</label>
+                    <input type="radio" class="btn-check" name="agentType" id="dept" value="department" onchange="loadSessions()">
+                    <label class="btn btn-outline-secondary btn-sm" for="dept">🏢 {{ user.department }} 助理</label>
+                </div>
+                <small class="text-muted" id="currentSessionId">Session: Default</small>
+            </div>
+
+            <div class="chat-history" id="chatHistory">
+                <div class="text-center text-muted mt-5">
+                    <h4>👋 欢迎回来</h4>
+                    <p>选择左下角的历史会话，或点击 "+" 开始新话题。</p>
+                </div>
+            </div>
+
+            <div class="p-4 bg-white border-top">
+                <div class="input-group input-group-lg">
+                    <input type="text" id="msgInput" class="form-control bg-light fs-6" placeholder="输入指令..." onkeypress="if(event.keyCode==13) sendMsg()">
+                    <button class="btn btn-primary px-4" onclick="sendMsg()">发送</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentSessionId = null;
+
+// 页面加载时获取会话列表
+window.onload = function() {
+    loadSessions();
+};
+
+async function loadSessions() {
+    const target = document.querySelector('input[name="agentType"]:checked').value;
+    const container = document.getElementById('sessionList');
+    
+    try {
+        const res = await fetch(`/api/sessions?target=${target}`);
+        const data = await res.json();
+        
+        container.innerHTML = '';
+        if (data.sessions && data.sessions.length > 0) {
+            // 倒序排列，最新的在上面
+            data.sessions.reverse().forEach((sess, index) => {
+                // 简单的名称生成逻辑：取第一条消息或 ID 的前几位
+                let name = sess.title || `对话 ${sess.id.substring(0, 8)}`;
+                const isActive = (sess.id === currentSessionId) ? 'active' : '';
+                
+                const div = document.createElement('div');
+                div.className = `session-item ${isActive}`;
+                div.innerText = name;
+                div.onclick = () => switchSession(sess.id, name);
+                container.appendChild(div);
+                
+                // 默认选中第一个
+                if (index === 0 && !currentSessionId) {
+                    currentSessionId = sess.id;
+                    updateSessionLabel(name);
+                }
+            });
+        } else {
+            container.innerHTML = '<div class="text-muted small text-center">暂无历史记录</div>';
+            currentSessionId = null; // 如果没有会话，清空 ID，后端会创建新的
+        }
+    } catch(e) {
+        container.innerHTML = '<div class="text-danger small">加载失败</div>';
+    }
+}
+
+async function createNewSession() {
+    const target = document.querySelector('input[name="agentType"]:checked').value;
+    // 乐观更新 UI
+    document.getElementById('chatHistory').innerHTML = '';
+    
+    try {
+        const res = await fetch('/api/sessions/new', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ target: target })
+        });
+        const data = await res.json();
+        if (data.session_id) {
+            currentSessionId = data.session_id;
+            loadSessions(); // 刷新列表
+            updateSessionLabel("新对话");
+            // 添加一条系统提示
+            document.getElementById('chatHistory').innerHTML = 
+                `<div class="text-center text-muted small my-3">- 已创建新会话 -</div>`;
+        }
+    } catch(e) {
+        alert("创建失败");
+    }
+}
+
+function switchSession(id, name) {
+    currentSessionId = id;
+    updateSessionLabel(name);
+    
+    // UI 变色
+    document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
+    event.target.classList.add('active');
+    
+    // 清空当前聊天框 (Clawdbot CLI 不支持"获取某个 session 的所有聊天记录"的简单接口，
+    // 所以切换 session 通常意味着我们在当前前端看不到旧记录，除非我们自己存数据库。
+    // 但切换后，发送的消息确实是基于那个 session 上下文的。)
+    // 如果想要"加载历史消息"，需要更复杂的后端逻辑去读取 jsonl 文件。
+    // 目前版本：切换上下文，清空屏幕。
+    document.getElementById('chatHistory').innerHTML = 
+        `<div class="text-center text-muted small my-3">- 已切换到会话: ${name} -<br>（注：CLI模式暂不支持回显历史消息，但上下文已恢复）</div>`;
+}
+
+function updateSessionLabel(name) {
+    document.getElementById('currentSessionId').innerText = `当前: ${name}`;
+}
+
+async function sendMsg() {
+    const input = document.getElementById('msgInput');
+    const text = input.value.trim();
+    if (!text) return;
+
+    const history = document.getElementById('chatHistory');
+    const target = document.querySelector('input[name="agentType"]:checked').value;
+
+    history.innerHTML += `<div class="msg-box"><div class="msg msg-user">${text}</div></div>`;
+    input.value = '';
+    history.scrollTop = history.scrollHeight;
+
+    const loadingId = 'loading-' + Date.now();
+    history.innerHTML += `<div class="msg-box" id="${loadingId}"><div class="msg msg-bot text-muted">Thinking...</div></div>`;
+    history.scrollTop = history.scrollHeight;
+
+    try {
+        const res = await fetch('/api/chat', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ 
+                message: text, 
+                target: target,
+                session_id: currentSessionId // 关键：带上 Session ID
+            })
+        });
+        const data = await res.json();
+        
+        document.getElementById(loadingId).remove();
+        history.innerHTML += `<div class="msg-box"><div class="msg msg-bot">${data.response || data.error}</div></div>`;
+    } catch(e) {
+        document.getElementById(loadingId).innerHTML = '<div class="msg msg-bot text-danger">Error</div>';
+    }
+    history.scrollTop = history.scrollHeight;
+}
+
+// 辅助函数
+async function uploadFile() {
+    const file = document.getElementById('fileInput').files[0];
+    if(!file) return;
+    const fd = new FormData(); fd.append('file', file);
+    await fetch('/api/upload', {method:'POST', body:fd});
+    location.reload();
+}
+async function deleteFile(f) {
+    if(confirm('删?')) {
+        await fetch('/api/delete', {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({filename:f})
+        });
+        location.reload();
+    }
+}
+</script>
+</body>
+</html>

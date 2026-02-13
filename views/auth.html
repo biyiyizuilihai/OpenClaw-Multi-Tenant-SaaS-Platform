@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <title>企业登录</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light d-flex align-items-center justify-content-center" style="height: 100vh;">
+    <div class="card shadow-sm" style="width: 350px;">
+        <div class="card-body p-4">
+            <h4 class="mb-3 text-center fw-bold text-primary">OpenClaw Access</h4>
+            
+            <ul class="nav nav-tabs nav-fill mb-3" id="authTab" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active" id="login-tab" data-bs-toggle="tab" data-bs-target="#login" type="button">登录</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" id="register-tab" data-bs-toggle="tab" data-bs-target="#register" type="button">新员工注册</button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <div class="tab-pane fade show active" id="login">
+                    <form onsubmit="handleAuth(event, '/api/login')">
+                        <div class="mb-3"><input type="text" name="username" class="form-control" placeholder="用户名" required></div>
+                        <div class="mb-3"><input type="password" name="password" class="form-control" placeholder="密码" required></div>
+                        <button type="submit" class="btn btn-primary w-100">进入工作台</button>
+                    </form>
+                </div>
+
+                <div class="tab-pane fade" id="register">
+                    <form onsubmit="handleAuth(event, '/api/register')">
+                        <div class="mb-3"><input type="text" name="username" class="form-control" placeholder="设置用户名" required></div>
+                        <div class="mb-3"><input type="password" name="password" class="form-control" placeholder="设置密码" required></div>
+                        <div class="mb-3">
+                            <select name="department" class="form-select">
+                                <option value="marketing">市场部</option>
+                                <option value="tech">技术部</option>
+                                <option value="government">政企部</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-success w-100">创建工位 & Agent</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    async function handleAuth(e, url) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        
+        // 显示加载状态
+        const btn = e.target.querySelector('button');
+        const originalText = btn.innerText;
+        btn.innerText = "处理中...";
+        btn.disabled = true;
+
+        try {
+            const res = await fetch(url, { method: 'POST', body: fd });
+            const data = await res.json();
+            
+            if (data.success) {
+                if (url.includes('register')) {
+                    alert('注册成功，正在初始化 Agent... 请登录');
+                    document.getElementById('login-tab').click();
+                } else {
+                    window.location.href = '/';
+                }
+            } else {
+                alert(data.error || '操作失败');
+            }
+            
+        } catch(err) {
+            alert('系统错误');
+        } finally {
+            btn.innerText = originalText;
+            btn.disabled = false;
+        }
+    }
+    </script>
+</body>
+</html>
