@@ -17,22 +17,6 @@ The platform separates **Logical Session State** from **Physical Execution Envir
 * **Compute Layer (Docker):** (Goal) Each Agent runs in an ephemeral Docker container (`node:20-slim`).
 * **Storage Layer (Bind Mounts):** Host directories (`./storage/user_id`) are mounted into containers at `/workspace`, ensuring data persistence even when containers are destroyed.
 
-```mermaid
-graph TD
-    User[Web Client] -->|HTTP/WebSocket| API["FastAPI Backend (app.py)"]
-
-    API -->|CLI Command| Gateway[OpenClaw Gateway]
-
-    subgraph Host Server
-        Gateway -- Spawns --> ContainerA[Docker Container (User A)]
-        Gateway -- Spawns --> ContainerB[Docker Container (User B)]
-
-        StorageA[./storage/user_a] <== Bind Mount ==> ContainerA
-        StorageB[./storage/user_b] <== Bind Mount ==> ContainerB
-    end
-
-```
-
 ---
 
 ## ✨ Features
